@@ -1,4 +1,4 @@
-# 📧 PhishScan
+# PhishScan
 
 **Offline phishing triage for raw `.eml` files.** Give it a reported email and it walks through a SOC analyst's 8-step triage method: sender, content, URLs, attachments, headers. It collects the indicators (IOCs), checks the escalation criteria, and produces a terminal report or a PDF triage report with an analyst sign-off box.
 
