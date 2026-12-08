@@ -1,0 +1,95 @@
+"""Station 5 - where do the links REALLY go?"""
+
+import re
+
+from phishscan.models import HIGH, INFO, MEDIUM, OK, Finding
+from phishscan.utils import lookalike
+from phishscan.utils.domains import URL_SHORTENERS, defang, host_of_url, is_ip, main_domain, same_org
+
+CATEGORY = "links"
+
+# Links that run code instead of opening a web page
+DANGEROUS_STARTS = ["javascript:", "data:", "vbscript:", "file:"]
+# Links we don't need to check
+SKIP_STARTS = ["mailto:", "tel:", "#"]
+
+# Finds a domain inside the visible link text, e.g. "https://www.paypal.com/signin"
+DOMAIN_IN_TEXT = re.compile(r"(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[/:]\S*)?$", re.IGNORECASE)
+
+
+def starts_with_any(text, starts):
+    text = text.lower()
+    for start in starts:
+        if text.startswith(start):
+            return True
+    return False
+
+
+def domain_shown_in_text(text):
+    match = DOMAIN_IN_TEXT.search(text.strip())
+    if match:
+        return match.group(1).lower()
+    return ""
+
+
+def run(email, settings):
+    links = []
+    for link in email.links:
+        if not starts_with_any(link["href"], SKIP_STARTS):
+            links.append(link)
+
+    if not links:
+        return [Finding(CATEGORY, "No links found", OK)]
+
+    domains = []
+    for link in links:
+        domain = main_domain(host_of_url(link["href"]))
+        if domain and domain not in domains:
+            domains.append(domain)
+    findings = [Finding(CATEGORY, "Links found", INFO,
+                        f"{len(links)} link(s) to {len(domains)} domain(s): {defang(', '.join(domains))}")]
+    problems_found = False
+
+    for link in links:
+        href = link["href"]
+        safe_href = defang(href)
+
+        if starts_with_any(href, DANGEROUS_STARTS):
+            findings.append(Finding(CATEGORY, "Script/data link", HIGH, href[:80]))
+            problems_found = True
+            continue
+
+        host = host_of_url(href)
+        if not host:
+            continue
+
+        # The classic trick: the text SAYS paypal.com, the link GOES elsewhere.
+        if link["source"] == "html":
+            shown_domain = domain_shown_in_text(link["text"])
+            if shown_domain and not same_org(shown_domain, host):
+                findings.append(Finding(CATEGORY, "Link text and destination don't match", HIGH,
+                                        f"Shows '{defang(link['text'])}' but goes to {safe_href}"))
+                problems_found = True
+
+        if is_ip(host):
+            findings.append(Finding(CATEGORY, "Link points to a raw IP address", HIGH, safe_href))
+            problems_found = True
+
+        if main_domain(host) in URL_SHORTENERS:
+            findings.append(Finding(CATEGORY, "Shortened link hides the destination", MEDIUM, safe_href))
+            problems_found = True
+
+        if "xn--" in host:
+            findings.append(Finding(CATEGORY, "Internationalised (punycode) domain", MEDIUM,
+                                    f"{defang(host)} - may contain look-alike foreign letters"))
+            problems_found = True
+
+        problem = lookalike.check_host(host)
+        if problem:
+            findings.append(Finding(CATEGORY, "Lookalike domain in link", HIGH,
+                                    f"{defang(problem['host'])} {problem['reason']}"))
+            problems_found = True
+
+    if not problems_found:
+        findings.append(Finding(CATEGORY, "No suspicious links", OK))
+    return findings

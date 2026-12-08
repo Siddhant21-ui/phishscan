@@ -1,0 +1,38 @@
+Delivered-To: sid.analyst@gmail.com
+Received: by 2002:a05:6a10:8b05:b0:4c1:2f3a:1d2e with SMTP id k5csp777777pxb;
+        Thu, 3 Dec 2026 06:41:55 -0800 (PST)
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@gmail.com header.s=20230601 header.b=Qq1Ww2Ee;
+       spf=pass (google.com: domain of ms365.billing.desk@gmail.com designates 209.85.220.41 as permitted sender) smtp.mailfrom=ms365.billing.desk@gmail.com;
+       dmarc=pass (p=NONE sp=QUARANTINE dis=NONE) header.from=gmail.com
+Return-Path: <ms365.billing.desk@gmail.com>
+Received: from mail-sor-f41.google.com (mail-sor-f41.google.com. [209.85.220.41])
+        by mx.google.com with SMTPS id z9sor1234567qkz.33.2026.12.03.06.41.54
+        for <sid.analyst@gmail.com>; Thu, 03 Dec 2026 06:41:54 -0800 (PST)
+From: "Microsoft 365 Billing" <ms365.billing.desk@gmail.com>
+To: sid.analyst@gmail.com
+Subject: Payment failed - Invoice INV-2026-1203 attached
+Date: Thu, 03 Dec 2026 14:41:53 +0000
+Message-ID: <CAF8x9y7z6@mail.gmail.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b3_attach"
+
+--b3_attach
+Content-Type: text/plain; charset="utf-8"
+
+Dear User,
+
+Your Microsoft 365 subscription payment failed. Please review the attached
+invoice and complete payment to avoid interruption of service.
+
+Microsoft 365 Billing
+
+--b3_attach
+Content-Type: text/html; name="Invoice_INV-2026-1203.pdf.html"
+Content-Disposition: attachment; filename="Invoice_INV-2026-1203.pdf.html"
+Content-Transfer-Encoding: base64
+
+PGh0bWw+PGJvZHk+PGgxPlNhbXBsZSBhdHRhY2htZW50IC0gaGFybWxlc3MgdGVzdCBmaWxl
+PC9oMT48L2JvZHk+PC9odG1sPgo=
+
+--b3_attach--

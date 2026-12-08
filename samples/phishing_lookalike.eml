@@ -1,0 +1,49 @@
+Delivered-To: sid.analyst@gmail.com
+Received: by 2002:a05:6a10:8b05:b0:4c1:2f3a:1d2e with SMTP id k5csp123456pxb;
+        Thu, 3 Dec 2026 09:14:22 -0800 (PST)
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@paypa1-secure.com header.s=mail header.b=AbCdEf12;
+       spf=pass (google.com: domain of bounce@paypa1-secure.com designates 203.0.113.45 as permitted sender) smtp.mailfrom=bounce@paypa1-secure.com;
+       dmarc=none (p=NONE) header.from=paypa1-secure.com
+Return-Path: <bounce@paypa1-secure.com>
+Received: from mail.paypa1-secure.com (mail.paypa1-secure.com. [203.0.113.45])
+        by mx.google.com with ESMTPS id x12si123456qkx.12.2026.12.03.09.14.21
+        for <sid.analyst@gmail.com>; Thu, 03 Dec 2026 09:14:21 -0800 (PST)
+Received: from [192.168.1.20] (unknown [198.51.100.77])
+        by mail.paypa1-secure.com (Postfix) with ESMTPSA id 4F1A2B3C4D
+        for <sid.analyst@gmail.com>; Thu, 03 Dec 2026 17:14:19 +0000 (UTC)
+Authentication-Results: paypal.com; spf=pass smtp.mailfrom=paypal.com; dkim=pass header.d=paypal.com; dmarc=pass header.from=paypal.com
+From: "PayPal Service" <service@paypa1-secure.com>
+Reply-To: paypal.recovery.team@gmail.com
+To: sid.analyst@gmail.com
+Subject: Your account has been limited - action required
+Date: Thu, 03 Dec 2026 17:14:19 +0000
+Message-ID: <20261203171419.4F1A2B3C4D@mail.paypa1-secure.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1_phish"
+
+--b1_phish
+Content-Type: text/plain; charset="utf-8"
+
+Dear Customer,
+
+We noticed unusual activity on your PayPal account. Your account will be
+suspended within 24 hours unless you verify your identity.
+
+Log in here: http://203.0.113.45/paypal/login
+
+PayPal Security Team
+
+--b1_phish
+Content-Type: text/html; charset="utf-8"
+
+<html><body>
+<p>Dear Customer,</p>
+<p>We noticed <b>unusual activity</b> on your PayPal account. Your account will be
+suspended <b>within 24 hours</b> unless you verify your identity.</p>
+<p><a href="http://203.0.113.45/paypal/login">https://www.paypal.com/signin</a></p>
+<p>Need help? <a href="https://bit.ly/3xYzAbC">Contact support</a></p>
+<p>PayPal Security Team</p>
+</body></html>
+
+--b1_phish--
