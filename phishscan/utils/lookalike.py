@@ -125,4 +125,15 @@ def check_host(host):
                     reason = f"'{real_text}' is spelled almost like '{brand}'"
                     return {"brand": brand, "host": host, "reason": reason}
 
+            # Trick 4: very similar to one of the brand's REAL domain names,
+            # e.g. "microsoftonlines" vs Microsoft's real "microsoftonline".
+            # (A real example from the MITRE ATT&CK T1566 page.)
+            for official_domain in BRANDS[brand]:
+                official_name = official_domain.split(".")[0]
+                if len(official_name) >= 8 and cleaned != official_name:
+                    similarity = difflib.SequenceMatcher(None, cleaned, official_name).ratio()
+                    if similarity >= 0.9:
+                        reason = f"'{real_text}' is spelled almost like the real domain '{official_domain}'"
+                        return {"brand": brand, "host": host, "reason": reason}
+
     return None

@@ -22,10 +22,26 @@ from rich.text import Text
 
 from phishscan.models import HIGH, INFO, LOW, MEDIUM, OK, severity_rank
 from phishscan.scoring import LIKELY_SAFE, MALICIOUS, SUSPICIOUS
+from phishscan.attack import COVERAGE, tactics_in_order
 from phishscan.triage import CHECK, ESCALATE, GUIDE_NAME, REPORTER_QUESTIONS, STEPS
 from phishscan.utils.domains import defang
 
 ACCENT = "cyan"
+
+# Report frameworks the user can choose with --framework
+FRAMEWORKS = {
+    "phin": GUIDE_NAME,
+    "mitre": "MITRE ATT&CK Enterprise v20 (T1566 Phishing and related techniques)",
+}
+
+# What the interactive menu shows for each framework: (key, short name, what you get).
+# To add a new framework later: add one line here + its report sections.
+FRAMEWORK_MENU = [
+    ("phin", "Phishing triage guide (8 steps)",
+     "SOC triage order: reporter questions, 8 steps, escalation checks, analyst sign-off"),
+    ("mitre", "MITRE ATT&CK",
+     "Attacker techniques by tactic, ATT&CK mitigations, what to hunt for after delivery"),
+]
 
 SEVERITY_STYLES = {
     HIGH: "bold red",
@@ -160,12 +176,22 @@ def new_table():
     return table
 
 
-def print_terminal_report(result, console, verbose=False):
-    log_info(console, "Target:  ", make_safe(result["source"]))
-    log_info(console, "Subject: ", make_safe(result["subject"]))
-    log_info(console, "From:    ", make_safe(result["from"]))
-    log_info(console, "Method:  ", GUIDE_NAME)
+def print_terminal_report(result, console, verbose=False, framework="phin"):
+    """Print the report, organised by the framework the user chose."""
+    log_info(console, "Target:    ", make_safe(result["source"]))
+    log_info(console, "Subject:   ", make_safe(result["subject"]))
+    log_info(console, "From:      ", make_safe(result["from"]))
+    log_info(console, "Framework: ", FRAMEWORKS[framework])
 
+    if framework == "mitre":
+        print_attack_sections(result, console)
+    else:
+        print_phin_sections(result, console, verbose)
+
+    print_verdict(result, console)
+
+
+def print_phin_sections(result, console, verbose):
     # Before you start - questions for the reporter
     table = new_table()
     for question in REPORTER_QUESTIONS:
@@ -189,13 +215,12 @@ def print_terminal_report(result, console, verbose=False):
 
         print_section(console, f"Step {step['number']}/8 - {step['title']}", table)
 
-    # Indicators to look up / block
-    table = new_table()
-    for label, value in indicator_rows(result):
-        table.add_row(tag(label, ACCENT), Text(make_safe(value)))
-    print_section(console, "Indicators (look up in threat intel, don't click)", table)
+    print_indicators(result, console)
+    print_escalation(result, console)
 
-    # Escalation criteria (only the ones that need attention)
+
+def print_escalation(result, console):
+    """Escalation criteria - only the ones that need attention."""
     table = new_table()
     for check in result["escalation"]:
         if check["status"] in ESCALATION_STYLES:
@@ -203,14 +228,64 @@ def print_terminal_report(result, console, verbose=False):
                           details(check["criterion"], check["note"]))
     print_section(console, "Escalation checks", table)
 
-    # Verdict and actions
+
+def print_attack_sections(result, console):
+    attack = result["attack"]
+
+    # The attack, tactic by tactic, in the order it unfolds
+    if not attack["techniques"]:
+        console.print()
+        console.print(Text("No ATT&CK techniques identified from this email's evidence.", style="dim"))
+    for tactic, techniques in tactics_in_order(attack):
+        table = new_table()
+        for technique in techniques:
+            text = Text(technique["name"])
+            text.append("\n" + technique["status"], style="dim")
+            for title in technique["evidence"]:
+                text.append("\n- evidence: " + make_safe(title), style="dim")
+            table.add_row(tag(technique["id"], ACCENT), text)
+        print_section(console, f"Tactic: {tactic}", table)
+
+    print_indicators(result, console)
+
+    # ATT&CK mitigations for what we found
+    table = new_table()
+    for mitigation in attack["mitigations"]:
+        table.add_row(tag(mitigation["id"], ACCENT),
+                      details(mitigation["name"], mitigation["advice"] + "  (for " + ", ".join(mitigation["for"]) + ")"))
+    print_section(console, "ATT&CK mitigations", table)
+
+    print_escalation(result, console)
+
+    # What to hunt for after delivery
+    table = new_table()
+    for item in attack["hunting"]:
+        table.add_row(tag("hunt", "yellow"), Text(item["tip"]))
+    print_section(console, "Hunt for post-delivery activity", table)
+
+    # Honest coverage statement
+    table = new_table()
+    for name, status, note in COVERAGE:
+        style = "green" if status == "Covered" else "dim"
+        table.add_row(tag(status.lower(), style), details(name, note))
+    print_section(console, "PhishScan coverage of T1566 Phishing", table)
+
+
+def print_indicators(result, console):
+    table = new_table()
+    for label, value in indicator_rows(result):
+        table.add_row(tag(label, ACCENT), Text(make_safe(value)))
+    print_section(console, "Indicators (look up in threat intel, don't click)", table)
+
+
+def print_verdict(result, console):
     console.print()
     log_info(console, "Risk score: ", f"{result['risk_score']}/100")
     log_info(console, "Verdict:    ", result["verdict"], VERDICT_STYLES[result["verdict"]])
     if result["escalate"]:
         log_info(console, "Escalate:   ", "YES", "bold red")
     else:
-        log_info(console, "Escalate:   ", "no automatic trigger - answer the [check] items above")
+        log_info(console, "Escalate:   ", "no automatic trigger - check the escalation criteria")
     log_info(console, "Actions:")
     number = 0
     for action in result["actions"]:
@@ -227,11 +302,14 @@ def md_safe(text):
     return make_safe(text).replace("`", "'").replace("|", "\\|")
 
 
-def markdown_report(result):
+def markdown_report(result, framework="phin"):
     lines = []
-    lines.append(f"# PhishScan triage report - {md_safe(result['source'])}")
+    if framework == "mitre":
+        lines.append(f"# PhishScan ATT&CK report - {md_safe(result['source'])}")
+    else:
+        lines.append(f"# PhishScan triage report - {md_safe(result['source'])}")
     lines.append("")
-    lines.append(f"_Method: {GUIDE_NAME}_")
+    lines.append(f"_Framework: {FRAMEWORKS[framework]}_")
     lines.append("")
     lines.append("| | |")
     lines.append("|---|---|")
@@ -243,8 +321,48 @@ def markdown_report(result):
     lines.append(f"| **Escalate** | {'YES' if result['escalate'] else 'No automatic trigger - see Escalation checks'} |")
     lines.append("")
 
-    lines.append("## Before you start - ask the reporter")
+    if framework == "mitre":
+        lines.extend(markdown_attack_sections(result))
+    else:
+        lines.extend(markdown_phin_sections(result))
+
+    lines.append("## Recommended actions")
     lines.append("")
+    number = 0
+    for action in result["actions"]:
+        number += 1
+        lines.append(f"{number}. {action}")
+    lines.append("")
+
+    lines.append("## Analyst sign-off")
+    lines.append("")
+    lines.append("- Analyst: ____________________  Date: ____________")
+    lines.append("- Final verdict: [ ] Safe  [ ] Suspicious  [ ] Malicious")
+    lines.append("- Notes:")
+    lines.append("")
+    lines.append(f"> {DISCLAIMER}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def markdown_indicators(result):
+    lines = ["## Indicators", "", "| Type | Value |", "|---|---|"]
+    for label, value in indicator_rows(result):
+        lines.append(f"| {label} | `{md_safe(value)}` |")
+    lines.append("")
+    return lines
+
+
+def markdown_escalation(result):
+    lines = ["## Escalation checks", "", "| Criterion | Status | Note |", "|---|---|---|"]
+    for check in result["escalation"]:
+        lines.append(f"| {check['criterion']} | **{check['status']}** | {md_safe(check['note'])} |")
+    lines.append("")
+    return lines
+
+
+def markdown_phin_sections(result):
+    lines = ["## Before you start - ask the reporter", ""]
     for question in REPORTER_QUESTIONS:
         lines.append(f"- [ ] {question}")
     lines.append("")
@@ -265,39 +383,52 @@ def markdown_report(result):
             lines.append(f"- [ ] {question}")
         lines.append("")
 
-    lines.append("## Indicators")
+    lines.extend(markdown_indicators(result))
+    lines.extend(markdown_escalation(result))
+    return lines
+
+
+def markdown_attack_sections(result):
+    attack = result["attack"]
+    lines = ["## Techniques observed", ""]
+    if not attack["techniques"]:
+        lines.append("No ATT&CK techniques identified from this email's evidence.")
+        lines.append("")
+    else:
+        lines.append("| Tactic | Technique | Status | Evidence |")
+        lines.append("|---|---|---|---|")
+        for technique in attack["techniques"]:
+            link = f"[{technique['id']}]({technique['url']}) {technique['name']}"
+            evidence = "<br>".join(md_safe(title) for title in technique["evidence"])
+            lines.append(f"| {technique['tactic']} | {link} | {technique['status']} | {evidence} |")
+        lines.append("")
+
+    lines.extend(markdown_indicators(result))
+
+    lines.append("## ATT&CK mitigations")
     lines.append("")
-    lines.append("| Type | Value |")
-    lines.append("|---|---|")
-    for label, value in indicator_rows(result):
-        lines.append(f"| {label} | `{md_safe(value)}` |")
+    for mitigation in attack["mitigations"]:
+        lines.append(f"- **{mitigation['id']} {mitigation['name']}:** {mitigation['advice']} "
+                     f"_(for {', '.join(mitigation['for'])})_")
     lines.append("")
 
-    lines.append("## Escalation checks")
+    if attack["hunting"]:
+        lines.append("## Hunt for post-delivery activity")
+        lines.append("")
+        for item in attack["hunting"]:
+            lines.append(f"- [ ] {item['tip']}")
+        lines.append("")
+
+    lines.extend(markdown_escalation(result))
+
+    lines.append("## PhishScan coverage of T1566 Phishing")
     lines.append("")
-    lines.append("| Criterion | Status | Note |")
+    lines.append("| Area | Status | Note |")
     lines.append("|---|---|---|")
-    for check in result["escalation"]:
-        lines.append(f"| {check['criterion']} | **{check['status']}** | {md_safe(check['note'])} |")
+    for name, status, note in COVERAGE:
+        lines.append(f"| {name} | {status} | {note} |")
     lines.append("")
-
-    lines.append("## Recommended actions")
-    lines.append("")
-    number = 0
-    for action in result["actions"]:
-        number += 1
-        lines.append(f"{number}. {action}")
-    lines.append("")
-
-    lines.append("## Analyst sign-off")
-    lines.append("")
-    lines.append("- Analyst: ____________________  Date: ____________")
-    lines.append("- Final verdict: [ ] Safe  [ ] Suspicious  [ ] Malicious")
-    lines.append("- Notes:")
-    lines.append("")
-    lines.append(f"> {DISCLAIMER}")
-    lines.append("")
-    return "\n".join(lines)
+    return lines
 
 
 # ---------------------------------------------------------------------- json

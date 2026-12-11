@@ -8,6 +8,7 @@ The result is one plain dictionary that the report functions turn into text.
 import datetime
 import os
 
+from phishscan.attack import map_to_attack
 from phishscan.checks import run_all
 from phishscan.checks.links import SKIP_STARTS, starts_with_any
 from phishscan.checks.route import find_originating_ip
@@ -93,6 +94,7 @@ def analyze_bytes(data, source="<input>", settings=None):
         "escalation": escalation,
         "findings": findings,           # list of Finding objects
         "indicators": indicators,
+        "attack": map_to_attack(findings),   # MITRE ATT&CK techniques + mitigations
         "actions": ACTIONS[verdict],
     }
 

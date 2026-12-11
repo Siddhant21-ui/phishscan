@@ -17,6 +17,7 @@ from phishscan.models import HIGH, INFO, LOW, MEDIUM, OK
 from phishscan.report import (DISCLAIMER, evidence_summary_text, findings_for_step, indicator_rows,
                               overview_text)
 from phishscan.scoring import LIKELY_SAFE, MALICIOUS, SUSPICIOUS
+from phishscan.attack import ATTACK_VERSION, COVERAGE, tactics_in_order
 from phishscan.triage import CHECK, ESCALATE, GUIDE_NAME, GUIDE_URL, NO, REPORTER_QUESTIONS, STEPS
 
 # Colours as (red, green, blue) - the same scheme as the terminal output.
@@ -85,6 +86,9 @@ def write_wrapped(pdf, height, text):
 
 
 def section_heading(pdf, title):
+    # Don't leave a heading alone at the bottom of a page
+    if pdf.get_y() > pdf.h - 45:
+        pdf.add_page()
     pdf.ln(4)
     pdf.set_font("Helvetica", "B", 12)
     pdf.set_text_color(*ACCENT)
@@ -138,7 +142,7 @@ def yes_no_row(pdf, question):
 
 # ------------------------------------------------------------ the report
 
-def save_pdf_report(result, path):
+def save_pdf_report(result, path, framework="phin"):
     pdf = ReportPDF()
     pdf.set_auto_page_break(auto=True, margin=20)
     pdf.add_page()
@@ -146,11 +150,16 @@ def save_pdf_report(result, path):
     # --- title
     pdf.set_font("Helvetica", "B", 20)
     pdf.set_text_color(*ACCENT)
-    pdf.cell(0, 10, "Phishing Triage Report", new_x="LMARGIN", new_y="NEXT")
+    title = "Phishing ATT&CK Report" if framework == "mitre" else "Phishing Triage Report"
+    pdf.cell(0, 10, title, new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 8)
     pdf.set_text_color(*GREY)
     write_wrapped(pdf, 4.5, f"Generated {result['analysed_at']} by PhishScan v{__version__}")
-    write_wrapped(pdf, 4.5, f"Method: {GUIDE_NAME} ({GUIDE_URL})")
+    if framework == "mitre":
+        write_wrapped(pdf, 4.5, "Framework: MITRE ATT&CK Enterprise " + ATTACK_VERSION
+                      + " (https://attack.mitre.org/techniques/T1566/)")
+    else:
+        write_wrapped(pdf, 4.5, f"Framework: {GUIDE_NAME} ({GUIDE_URL})")
     pdf.ln(4)
 
     # --- case summary
@@ -176,6 +185,20 @@ def save_pdf_report(result, path):
     pdf.set_font("Helvetica", "B", 14)
     pdf.cell(0, 12, f"  TOOL VERDICT: {result['verdict']}", fill=True, new_x="LMARGIN", new_y="NEXT")
 
+    if framework == "mitre":
+        attack_sections(pdf, result)
+    else:
+        phin_sections(pdf, result)
+    closing_sections(pdf, result)
+
+    # Create the folder if needed (e.g. -o reports/today/mail.pdf)
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    pdf.output(path)
+
+
+def phin_sections(pdf, result):
     # --- before you start
     section_heading(pdf, "Before you start - ask the reporter")
     for question in REPORTER_QUESTIONS:
@@ -193,7 +216,11 @@ def save_pdf_report(result, path):
         for question in step["manual"]:
             checkbox_row(pdf, question)
 
-    # --- indicators
+    pdf_indicators(pdf, result)
+    pdf_escalation(pdf, result)
+
+
+def pdf_indicators(pdf, result):
     section_heading(pdf, "Indicators (look up in threat intel - do not click)")
     rows = indicator_rows(result)
     if not rows:
@@ -206,11 +233,51 @@ def save_pdf_report(result, path):
         pdf.set_text_color(*TEXT)
         write_wrapped(pdf, 5.5, value)
 
-    # --- escalation
+
+def pdf_escalation(pdf, result):
     section_heading(pdf, "Escalation checks")
     for check in result["escalation"]:
         tagged_row(pdf, check["status"], ESCALATION_COLOURS[check["status"]], check["criterion"], check["note"])
 
+
+def attack_sections(pdf, result):
+    attack = result["attack"]
+
+    # --- techniques, grouped by tactic in attack order
+    if not attack["techniques"]:
+        section_heading(pdf, "ATT&CK techniques")
+        tagged_row(pdf, "INFO", GREY, "No ATT&CK techniques identified from this email's evidence")
+    for tactic, techniques in tactics_in_order(attack):
+        section_heading(pdf, "Tactic: " + tactic)
+        for technique in techniques:
+            evidence = technique["status"] + "\nEvidence: " + "; ".join(technique["evidence"])
+            evidence += "\n" + technique["url"]
+            tagged_row(pdf, technique["id"], ACCENT, technique["name"], evidence)
+
+    pdf_indicators(pdf, result)
+
+    # --- mitigations
+    section_heading(pdf, "ATT&CK mitigations")
+    for mitigation in attack["mitigations"]:
+        tagged_row(pdf, mitigation["id"], ACCENT, mitigation["name"],
+                   mitigation["advice"] + "\nFor: " + ", ".join(mitigation["for"]))
+
+    # --- hunting
+    if attack["hunting"]:
+        section_heading(pdf, "Hunt for post-delivery activity")
+        for item in attack["hunting"]:
+            checkbox_row(pdf, item["tip"])
+
+    pdf_escalation(pdf, result)
+
+    # --- coverage
+    section_heading(pdf, "PhishScan coverage of T1566 Phishing")
+    for name, status, note in COVERAGE:
+        colour = SEVERITY_COLOURS[OK] if status == "Covered" else GREY
+        tagged_row(pdf, status.upper(), colour, name, note)
+
+
+def closing_sections(pdf, result):
     # --- actions
     section_heading(pdf, "Recommended actions")
     pdf.set_font("Helvetica", "", 10)
@@ -226,7 +293,9 @@ def save_pdf_report(result, path):
     pdf.set_text_color(*GREY)
     write_wrapped(pdf, 4.5, DISCLAIMER)
 
-    # --- analyst sign-off
+    # --- analyst sign-off (needs about 70 mm - keep the whole box on one page)
+    if pdf.get_y() > pdf.h - 75:
+        pdf.add_page()
     section_heading(pdf, "Analyst sign-off")
     pdf.set_font("Helvetica", "", 10)
     pdf.set_text_color(*TEXT)
@@ -244,9 +313,3 @@ def save_pdf_report(result, path):
     for _ in range(3):
         pdf.ln(7)
         pdf.line(pdf.l_margin, pdf.get_y(), pdf.w - pdf.r_margin, pdf.get_y())
-
-    # Create the folder if needed (e.g. -o reports/today/mail.pdf)
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    pdf.output(path)

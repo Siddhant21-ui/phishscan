@@ -287,3 +287,129 @@ From: a@x.com
 def test_microsoft_phishing_category_is_high():
     email = make_email("X-Forefront-Antispam-Report: SCL:9;SFV:SPM;CAT:PHSH;\nFrom: a@x.com")
     assert filters.run(email, DEFAULT_SETTINGS)[0].severity == HIGH
+
+
+# ---------------------------------------------------------- MITRE ATT&CK
+# Technique IDs follow ATT&CK Enterprise v20, where Impersonation and Email
+# Spoofing live under Social Engineering (T1684.001 / T1684.002).
+
+def attack_ids(sample):
+    result = analyze_file(os.path.join(SAMPLES, sample))
+    return [t["id"] for t in result["attack"]["techniques"]]
+
+
+def test_attack_mapping_for_link_phishing():
+    ids = attack_ids("phishing_lookalike.eml")
+    for expected in ["T1566.002", "T1583.001", "T1684.001", "T1684.002", "T1598.003", "T1204.001"]:
+        assert expected in ids
+
+
+def test_attack_mapping_for_attachment_phishing():
+    ids = attack_ids("malicious_attachment.eml")
+    for expected in ["T1566.001", "T1036.007", "T1027.006", "T1204.002", "T1684.001"]:
+        assert expected in ids
+
+
+def test_legit_email_maps_to_no_techniques():
+    assert attack_ids("legit_github_notification.eml") == []
+
+
+def test_user_execution_is_marked_intended_not_observed():
+    result = analyze_file(os.path.join(SAMPLES, "phishing_lookalike.eml"))
+    for technique in result["attack"]["techniques"]:
+        if technique["id"] == "T1204.001":
+            assert technique["status"].startswith("Intended")
+
+
+def test_attack_mitigations_include_dmarc_advice():
+    result = analyze_file(os.path.join(SAMPLES, "phishing_lookalike.eml"))
+    assert "M1054" in [m["id"] for m in result["attack"]["mitigations"]]
+
+
+def test_techniques_are_in_attack_order():
+    from phishscan.attack import TACTIC_ORDER
+    result = analyze_file(os.path.join(SAMPLES, "phishing_lookalike.eml"))
+    positions = [TACTIC_ORDER.index(t["tactic"]) for t in result["attack"]["techniques"]]
+    assert positions == sorted(positions)
+
+
+def test_lookalike_of_real_domain_name():
+    # Example from the ATT&CK T1566 page: a spoofed Microsoft-style domain
+    assert lookalike.check_host("microsoftonlines.com") is not None
+    assert lookalike.check_host("login.microsoftonline.com") is None
+
+
+def test_mitre_framework_reports(tmp_path):
+    from phishscan.pdf_report import save_pdf_report
+    from phishscan.report import markdown_report
+
+    result = analyze_file(os.path.join(SAMPLES, "phishing_lookalike.eml"))
+    text = markdown_report(result, framework="mitre")
+    assert "T1566.002" in text and "M1054" in text
+    path = os.path.join(tmp_path, "attack.pdf")
+    save_pdf_report(result, path, framework="mitre")
+    with open(path, "rb") as f:
+        assert f.read(5) == b"%PDF-"
+
+
+# ------------------------------------------------------- interactive mode
+# We simulate a person typing by replacing input() with a list of answers.
+
+import shutil
+
+
+def fake_typing(monkeypatch, answers):
+    answers = list(answers)
+    monkeypatch.setattr("builtins.input", lambda *args: answers.pop(0))
+
+
+def test_wizard_runs_full_menu(tmp_path, monkeypatch):
+    from phishscan.cli import main
+
+    shutil.copy(os.path.join(SAMPLES, "phishing_lookalike.eml"), tmp_path)
+    monkeypatch.chdir(tmp_path)
+    # 1 = the only .eml found, 2 = MITRE ATT&CK, 2 = terminal + PDF, "" = accept suggested name
+    fake_typing(monkeypatch, ["1", "2", "2", ""])
+    assert main([]) == 0
+    assert os.path.isfile(os.path.join("reports", "phishing_lookalike_mitre.pdf"))
+
+
+def test_wizard_rejects_invalid_menu_number(tmp_path, monkeypatch):
+    from phishscan.cli import main
+
+    shutil.copy(os.path.join(SAMPLES, "legit_github_notification.eml"), tmp_path)
+    monkeypatch.chdir(tmp_path)
+    # "9" and "abc" are not valid, so the menu asks again; then 1, 1, 1 (terminal only)
+    fake_typing(monkeypatch, ["9", "abc", "1", "1", "1"])
+    assert main([]) == 0
+
+
+def test_find_eml_files_skips_virtualenv(tmp_path, monkeypatch):
+    from phishscan.interactive import find_eml_files
+
+    os.makedirs(tmp_path / ".venv")
+    (tmp_path / ".venv" / "hidden.eml").write_text("x")
+    (tmp_path / "mail.eml").write_text("x")
+    monkeypatch.chdir(tmp_path)
+    assert find_eml_files() == ["mail.eml"]
+
+
+def test_scripts_get_default_framework_without_a_question(capsys):
+    # pytest is not an interactive terminal, so no menu should appear
+    from phishscan.cli import main
+
+    assert main(["analyze", os.path.join(SAMPLES, "phishing_lookalike.eml"), "--no-banner", "-f", "json"]) == 0
+    assert '"verdict": "MALICIOUS"' in capsys.readouterr().out
+
+
+def test_save_prompt_understands_yes_no_and_missing_extension():
+    # Bug found by a real user: typing "yes" saved a Markdown file called "yes"
+    from phishscan.interactive import pick_file_name
+
+    suggested = "reports/mail_mitre.pdf"
+    assert pick_file_name("", suggested, ".pdf") == suggested
+    assert pick_file_name("yes", suggested, ".pdf") == suggested
+    assert pick_file_name("Y", suggested, ".pdf") == suggested
+    assert pick_file_name("no", suggested, ".pdf") is None
+    assert pick_file_name("case42", suggested, ".pdf") == "case42.pdf"
+    assert pick_file_name("case42.pdf", suggested, ".pdf") == "case42.pdf"
