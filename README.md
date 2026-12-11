@@ -14,10 +14,10 @@ Reported phishing emails pile up in every security team. Investigating each one 
 
 PhishScan does the first, repetitive part of the investigation in about a second, **in the same order an expert would**. It explains every finding in plain English, with the raw evidence underneath, and leaves the final decision to the analyst.
 
-- 🔒 **Fully offline.** The email never leaves your machine.
-- 🧷 **Never opens links or attachments.** It only reads them as text.
-- 🧭 **Follows a real triage method,** step by step.
-- 📄 **Exports PDF reports** with an analyst sign-off section, ready for tickets.
+- **Fully offline.** The email never leaves your machine.
+- **Never opens links or attachments.** It only reads them as text.
+- **Follows a real triage method,** step by step.
+- **Exports PDF reports** with an analyst sign-off section, ready for tickets.
 
 > **SPF, DKIM and DMARC passing only proves *where* an email came from, not that the sender is trustworthy.** An attacker can register `paypa1-secure.com`, set it up properly, and pass all three checks. That's why PhishScan never relies on authentication alone.
 
@@ -136,7 +136,7 @@ Reports follow the step-by-step method from Phin Security's [*A Step-by-Step Gui
 | 8. Put the evidence together | `scoring.py` → Malicious / Suspicious / Likely Safe |
 
 <details>
-<summary>📸 More screenshots</summary>
+<summary>More screenshots</summary>
 
 ![Steps 3 to 7](docs/screenshots/terminal-report-steps.png)
 ![Verdict and indicators](docs/screenshots/terminal-report-verdict.png)
@@ -163,7 +163,7 @@ Sample PDF reports: [triage guide](docs/example_report.pdf) · [MITRE ATT&CK](do
 | HTML attachment | T1027.006 HTML Smuggling |
 | Malicious link/file waiting for a click | T1204.001 / T1204.002 User Execution (*intended*, never claimed as observed) |
 
-**Coverage of T1566 sub-techniques:** .001 Attachment ✅ · .002 Link ✅ · .003 via Service: N/A (not email) · .004 Voice / callback phishing: roadmap · thread hijacking: roadmap.
+**Coverage of T1566 sub-techniques:** .001 Attachment: covered · .002 Link: covered · .003 via Service: N/A (not email) · .004 Voice / callback phishing: roadmap · thread hijacking: roadmap.
 
 > In ATT&CK v20, Impersonation and Email Spoofing moved from T1656 and T1672 to **T1684.001** and **T1684.002**. PhishScan uses the current IDs.
 
