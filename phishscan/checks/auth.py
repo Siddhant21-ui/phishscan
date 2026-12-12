@@ -95,6 +95,44 @@ def describe(method, result):
     return "; ".join(parts)
 
 
+def pick_trusted_header(all_headers, settings):
+    """
+    Index of the Authentication-Results header we trust:
+    the topmost one, or the one written by --trusted-authserv-id.
+    None if the pinned server wrote no header.
+    """
+    trusted_server = settings.get("trusted_server")
+    if not trusted_server:
+        return 0
+    for i, (server, results) in enumerate(all_headers):
+        if server.lower() == trusted_server.lower():
+            return i
+    return None
+
+
+def verified_sender_domain(email, settings):
+    """
+    The From domain IF the trusted header says DMARC passed for it, else "".
+
+    DMARC pass means: the domain in From really sent this email.
+    (It does NOT mean the domain is trustworthy - an attacker can pass
+    DMARC for a domain they registered yesterday.)
+    """
+    if not email.auth_results or not email.sender or not email.sender["domain"]:
+        return ""
+    all_headers = [parse_auth_header(h) for h in email.auth_results]
+    index = pick_trusted_header(all_headers, settings)
+    if index is None:
+        return ""
+    server, results = all_headers[index]
+    for r in results:
+        if r["method"] == "dmarc" and r["result"] == "pass":
+            checked_domain = r["details"].get("header.from", email.sender["domain"])
+            if same_org(checked_domain, email.sender["domain"]):
+                return email.sender["domain"]
+    return ""
+
+
 def run(email, settings):
     if not email.auth_results:
         return [Finding(CATEGORY, "No Authentication-Results header", MEDIUM,
@@ -104,13 +142,8 @@ def run(email, settings):
 
     # Step 1: decide which header to trust.
     trusted_server = settings.get("trusted_server")
-    trusted_index = 0  # default: the topmost header
+    trusted_index = pick_trusted_header(all_headers, settings)
     if trusted_server:
-        trusted_index = None
-        for i, (server, results) in enumerate(all_headers):
-            if server.lower() == trusted_server.lower():
-                trusted_index = i
-                break
         if trusted_index is None:
             seen = ", ".join(server or "(no name)" for server, results in all_headers)
             return [Finding(CATEGORY, "No verdict from your mail server", MEDIUM,

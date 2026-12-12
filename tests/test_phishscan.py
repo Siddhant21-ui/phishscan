@@ -9,7 +9,7 @@ import os
 
 from phishscan.analyzer import analyze_file
 from phishscan.checks import attachments, auth, content, links, sender
-from phishscan.models import DEFAULT_SETTINGS, HIGH, MEDIUM
+from phishscan.models import DEFAULT_SETTINGS, HIGH, LOW, MEDIUM
 from phishscan.parser import parse_bytes
 from phishscan.report import make_safe
 from phishscan.utils import lookalike
@@ -126,6 +126,44 @@ def test_link_text_mismatch_and_raw_ip():
     found = titles(links.run(email, DEFAULT_SETTINGS))
     assert "Link text and destination don't match" in found
     assert "Link points to a raw IP address" in found
+
+
+TRACKER_BODY = '<a href="https://e2.newsmail.example/ls/click?u=abc">https://news.microsoft.com/ignite</a>'
+
+
+def test_click_tracker_on_dmarc_verified_sender_is_only_low():
+    # Real false positive from the legit benchmark: a newsletter whose links
+    # go through the sender's own click tracker.
+    email = make_email("""
+Authentication-Results: mx.google.com; dmarc=pass header.from=newsmail.example
+From: Newsletter <no-reply@e.newsmail.example>
+Content-Type: text/html
+""", TRACKER_BODY)
+    findings = links.run(email, DEFAULT_SETTINGS)
+    assert "Link text and destination don't match" not in titles(findings)
+    tracker = [f for f in findings if f.title == "Link goes through the sender's own click tracker"]
+    assert tracker and tracker[0].severity == LOW
+
+
+def test_click_tracker_exception_needs_dmarc_pass():
+    # Same email, but DMARC failed: the exception must NOT apply.
+    email = make_email("""
+Authentication-Results: mx.google.com; dmarc=fail header.from=newsmail.example
+From: Newsletter <no-reply@e.newsmail.example>
+Content-Type: text/html
+""", TRACKER_BODY)
+    assert "Link text and destination don't match" in titles(links.run(email, DEFAULT_SETTINGS))
+
+
+def test_click_tracker_exception_ignores_forged_lower_header():
+    # Only the TOPMOST header is trusted; a forged "dmarc=pass" lower down doesn't count.
+    email = make_email("""
+Authentication-Results: mx.google.com; dmarc=fail header.from=newsmail.example
+Authentication-Results: fake.server; dmarc=pass header.from=newsmail.example
+From: Newsletter <no-reply@e.newsmail.example>
+Content-Type: text/html
+""", TRACKER_BODY)
+    assert "Link text and destination don't match" in titles(links.run(email, DEFAULT_SETTINGS))
 
 
 def test_honest_link_is_fine():

@@ -2,7 +2,8 @@
 
 import re
 
-from phishscan.models import HIGH, INFO, MEDIUM, OK, Finding
+from phishscan.checks.auth import verified_sender_domain
+from phishscan.models import HIGH, INFO, LOW, MEDIUM, OK, Finding
 from phishscan.utils import lookalike
 from phishscan.utils.domains import URL_SHORTENERS, defang, host_of_url, is_ip, main_domain, same_org
 
@@ -49,6 +50,7 @@ def run(email, settings):
     findings = [Finding(CATEGORY, "Links found", INFO,
                         f"{len(links)} link(s) to {len(domains)} domain(s): {defang(', '.join(domains))}")]
     problems_found = False
+    verified_sender = verified_sender_domain(email, settings)   # "" unless DMARC passed
 
     for link in links:
         href = link["href"]
@@ -67,8 +69,19 @@ def run(email, settings):
         if link["source"] == "html":
             shown_domain = domain_shown_in_text(link["text"])
             if shown_domain and not same_org(shown_domain, host):
-                findings.append(Finding(CATEGORY, "Link text and destination don't match", HIGH,
-                                        f"Shows '{defang(link['text'])}' but goes to {safe_href}"))
+                if verified_sender and same_org(host, verified_sender):
+                    # Newsletters send every click through the SENDER's own tracker first
+                    # (e.g. e2.udemymail.com/ls/click). The link goes back to the domain
+                    # that passed DMARC, so it's much weaker evidence.
+                    # KNOWN WEAKNESS: an attacker can pass DMARC for their own domain and
+                    # route links through it too. Only domain age/reputation (online) can
+                    # tell those apart.
+                    findings.append(Finding(CATEGORY, "Link goes through the sender's own click tracker", LOW,
+                                            f"Shows '{defang(link['text'])}' but goes to {safe_href} - "
+                                            f"the DMARC-verified sender's domain ({defang(verified_sender)})"))
+                else:
+                    findings.append(Finding(CATEGORY, "Link text and destination don't match", HIGH,
+                                            f"Shows '{defang(link['text'])}' but goes to {safe_href}"))
                 problems_found = True
 
         if is_ip(host):
