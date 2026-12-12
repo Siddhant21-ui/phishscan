@@ -6,6 +6,7 @@ The command-line entry point:
     phishscan analyze suspicious.eml -o report.pdf
     phishscan analyze suspicious.eml --framework mitre -o attack_report.pdf
     phishscan analyze suspicious.eml -f json
+    phishscan benchmark corpus/malspam.zip --password <pw> --label phishing
 
 Where things are printed (same idea as nuclei):
   * stdout  -> the report itself
@@ -23,6 +24,7 @@ from rich.text import Text
 from phishscan import __version__
 from phishscan.analyzer import analyze_file
 from phishscan.banner import print_banner
+from phishscan.benchmark import BenchmarkError, print_benchmark, run_benchmark, save_csv
 from phishscan.interactive import choose_framework, run_wizard
 from phishscan.pdf_report import save_pdf_report
 from phishscan.report import ACCENT, json_report, markdown_report, print_terminal_report
@@ -49,6 +51,16 @@ def build_argument_parser():
                          help="only trust Authentication-Results written by this server, e.g. mx.google.com")
     analyze.add_argument("--no-banner", action="store_true", help="don't print the startup banner")
     analyze.add_argument("--no-color", action="store_true", help="turn off colours")
+
+    bench = commands.add_parser("benchmark", help="test PhishScan on a labelled collection of emails")
+    bench.add_argument("source", help="a folder of .eml files, or a .zip file (read without extracting)")
+    bench.add_argument("--label", required=True, choices=["phishing", "legit"],
+                       help="what ALL emails in the source really are (the answer key)")
+    bench.add_argument("--password", help="password of the zip file, if it has one")
+    bench.add_argument("--csv", metavar="FILE", help="also save one row per email to a CSV file")
+    bench.add_argument("--show", type=int, default=20, help="how many wrong answers to list (default 20)")
+    bench.add_argument("--no-banner", action="store_true", help="don't print the startup banner")
+    bench.add_argument("--no-color", action="store_true", help="turn off colours")
     return parser
 
 
@@ -114,6 +126,23 @@ def run_analysis(choices, console, status):
     return 0
 
 
+def run_benchmark_command(args):
+    console = Console(highlight=False, no_color=args.no_color)
+    status = Console(stderr=True, highlight=False, no_color=args.no_color)
+    if not args.no_banner:
+        print_banner(status)
+    try:
+        summary, results = run_benchmark(args.source, args.label, args.password)
+    except BenchmarkError as error:
+        log(status, "ERR", str(error), "bold red")
+        return 1
+    print_benchmark(summary, results, console, show_wrong=args.show)
+    if args.csv:
+        save_csv(results, args.csv)
+        log(status, "INF", f"Results saved to {os.path.abspath(args.csv)}", ACCENT)
+    return 0
+
+
 def main(argv=None):
     # Windows terminals sometimes can't print special characters unless we ask for UTF-8.
     try:
@@ -137,6 +166,10 @@ def main(argv=None):
         choices["verbose"] = False
         choices["trusted_server"] = None
         return run_analysis(choices, console, status)
+
+    # ---- "phishscan benchmark source --label phishing|legit"
+    if args.command == "benchmark":
+        return run_benchmark_command(args)
 
     # ---- "phishscan analyze file.eml [flags]"
     console = Console(highlight=False, no_color=args.no_color)

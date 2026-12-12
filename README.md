@@ -2,7 +2,7 @@
 
 **Offline phishing email triage for SOC analysts.** Give PhishScan a raw `.eml` file and it walks through an 8-step phishing triage method: it checks the sender, SPF/DKIM/DMARC, the delivery path, the mail provider's spam verdict, links, attachments and wording. It collects the indicators (IOCs), maps the evidence to **MITRE ATT&CK** techniques, checks escalation criteria, and gives you a risk score, a verdict and next steps, on screen or as a PDF report.
 
-![Python](https://img.shields.io/badge/python-3.9%2B-blue) ![Tests](https://img.shields.io/badge/tests-43%20passing-brightgreen) ![MITRE ATT&CK](https://img.shields.io/badge/MITRE%20ATT%26CK-v20-red) ![License](https://img.shields.io/badge/license-MIT-lightgrey) ![Status](https://img.shields.io/badge/status-active%20development-orange)
+![Python](https://img.shields.io/badge/python-3.9%2B-blue) ![Tests](https://img.shields.io/badge/tests-50%20passing-brightgreen) ![MITRE ATT&CK](https://img.shields.io/badge/MITRE%20ATT%26CK-v20-red) ![License](https://img.shields.io/badge/license-MIT-lightgrey) ![Status](https://img.shields.io/badge/status-active%20development-orange)
 
 ![PhishScan terminal report](docs/screenshots/terminal-report-start.png)
 
@@ -119,6 +119,31 @@ The banner and status messages go to **stderr** and the report goes to **stdout*
 
 ---
 
+## Benchmark: measure how well it works
+
+`phishscan benchmark` runs PhishScan over a whole collection of emails whose answer you already know, and scores the tool:
+
+```bash
+phishscan benchmark corpus/malspam.zip --password <pw> --label phishing   # detection rate
+phishscan benchmark corpus/my-inbox/ --label legit                        # false-positive rate
+phishscan benchmark corpus/malspam.zip --password <pw> --label phishing --csv results.csv
+```
+
+```
+Benchmark: 3 emails labelled 'phishing'
+
+  Caught (Suspicious or Malicious): 2
+  Missed (Likely Safe):             1
+  Detection rate:                   66.7%
+
+Missed emails (look at these to improve the checks):
+university_internship_scam.eml  20  LIKELY SAFE  Microsoft 365 flagged this email as spam
+```
+
+**Safe by design:** emails can be read straight out of a zip file, including password-protected (AES) zips, **without extracting them**. They're read into memory as text and never written to disk, so there's nothing to double-click and nothing for antivirus to quarantine. Keep sample collections zipped, in a folder outside the project.
+
+Sources of labelled emails: [Phishing Pot](https://github.com/rf-peixoto/phishing_pot), [malware-traffic-analysis.net](https://www.malware-traffic-analysis.net/) (malspam), the Nazario phishing corpus, and your own exported inbox for legitimate mail. Old corpora (pre-2010) lack modern SPF/DKIM/DMARC headers and will inflate false positives.
+
 ## Triage method
 
 Reports follow the step-by-step method from Phin Security's [*A Step-by-Step Guide to Analyze and Triage Reported Phishing Emails*](https://www.phinsecurity.com/blog/a-step-by-step-guide-to-analyze-and-triage-reported-phishing-emails):
@@ -188,6 +213,7 @@ There's no official industry scoring table, so these weights follow one rule: **
 phishscan/
 ├── cli.py            → the `phishscan analyze` command
 ├── interactive.py    → menus for interactive mode
+├── benchmark.py      → score the tool on labelled email collections
 ├── parser.py         → opens the .eml and extracts headers, body, links, attachments
 ├── analyzer.py       → glue: parse → run checks → indicators → score
 ├── checks/           → one "inspection station" per topic
@@ -225,7 +251,7 @@ Everything in a report comes from an attacker-controlled email, so PhishScan:
 
 ## Testing and real-world validation
 
-**43 tests** cover the parser, every check, scoring, indicators, escalation logic, PDF output and three sample emails.
+**50 tests** cover the parser, every check, scoring, indicators, escalation logic, PDF output and three sample emails.
 
 Tests written by the same person who wrote the code share the same blind spots, so PhishScan was also run against a **real phishing-awareness email delivered through Microsoft 365**. That run exposed bugs the tests had missed: Windows line endings in headers, IPv6 origin IPs in Microsoft's format, and Microsoft's own spam verdict being ignored. All three are now fixed and covered by regression tests.
 
@@ -250,7 +276,8 @@ It also showed an honest limitation. The email came from a properly configured d
 - [ ] Detect abuse of trusted services (Google Forms, file-sharing links)
 - [ ] Ignore links inserted by the mail provider (e.g. Outlook's first-contact banner)
 - [ ] `--online` mode: WHOIS domain age, IP reputation, VirusTotal URL/hash lookups
-- [ ] Benchmark against public phishing samples (detection rate and false-positive rate)
+- [x] Benchmark command (detection rate and false-positive rate)
+- [ ] Publish benchmark results on real phishing and inbox collections
 - [x] MITRE ATT&CK mapping and report framework
 - [ ] Callback phishing (T1566.004-style "call this number" lures)
 - [ ] More IR report frameworks (e.g. NIST SP 800-61, SANS PICERL)

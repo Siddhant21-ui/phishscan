@@ -413,3 +413,86 @@ def test_save_prompt_understands_yes_no_and_missing_extension():
     assert pick_file_name("no", suggested, ".pdf") is None
     assert pick_file_name("case42", suggested, ".pdf") == "case42.pdf"
     assert pick_file_name("case42.pdf", suggested, ".pdf") == "case42.pdf"
+
+
+# -------------------------------------------------------------- benchmark
+
+import pyzipper
+
+
+def make_corpus(tmp_path, names):
+    folder = tmp_path / "corpus"
+    folder.mkdir()
+    for name in names:
+        shutil.copy(os.path.join(SAMPLES, name), folder)
+    return folder
+
+
+def make_encrypted_zip(tmp_path, names, password):
+    path = tmp_path / "corpus.zip"
+    with pyzipper.AESZipFile(path, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES) as z:
+        z.setpassword(password.encode())
+        for name in names:
+            z.write(os.path.join(SAMPLES, name), arcname=name)
+    return str(path)
+
+
+PHISH_SAMPLES = ["phishing_lookalike.eml", "malicious_attachment.eml"]
+
+
+def test_benchmark_detection_rate_from_folder(tmp_path):
+    from phishscan.benchmark import run_benchmark
+
+    folder = make_corpus(tmp_path, PHISH_SAMPLES)
+    summary, results = run_benchmark(str(folder), "phishing")
+    assert summary["total"] == 2 and summary["flagged"] == 2 and summary["rate"] == 1.0
+
+
+def test_benchmark_false_positive_rate(tmp_path):
+    from phishscan.benchmark import run_benchmark
+
+    folder = make_corpus(tmp_path, ["legit_github_notification.eml"])
+    summary, results = run_benchmark(str(folder), "legit")
+    assert summary["flagged"] == 0 and summary["rate"] == 0.0 and results[0]["correct"]
+
+
+def test_benchmark_reports_wrong_answers(tmp_path):
+    # A legit email inside a "phishing" collection must show up as missed
+    from phishscan.benchmark import run_benchmark
+
+    folder = make_corpus(tmp_path, PHISH_SAMPLES + ["legit_github_notification.eml"])
+    summary, results = run_benchmark(str(folder), "phishing")
+    assert summary["wrong"] == 1
+    missed = [r for r in results if not r["correct"]]
+    assert missed[0]["name"] == "legit_github_notification.eml"
+
+
+def test_benchmark_reads_encrypted_zip_without_extracting(tmp_path):
+    from phishscan.benchmark import run_benchmark
+
+    zip_path = make_encrypted_zip(tmp_path, PHISH_SAMPLES, "infected")
+    files_before = sorted(os.listdir(tmp_path))
+    summary, results = run_benchmark(zip_path, "phishing", password="infected")
+    assert summary["flagged"] == 2
+    assert sorted(os.listdir(tmp_path)) == files_before   # nothing was written to disk
+
+
+def test_benchmark_wrong_password_gives_clear_error(tmp_path):
+    import pytest
+    from phishscan.benchmark import BenchmarkError, run_benchmark
+
+    zip_path = make_encrypted_zip(tmp_path, PHISH_SAMPLES, "infected")
+    with pytest.raises(BenchmarkError):
+        run_benchmark(zip_path, "phishing", password="wrong")
+
+
+def test_benchmark_command_and_csv(tmp_path, capsys):
+    from phishscan.cli import main
+
+    zip_path = make_encrypted_zip(tmp_path, PHISH_SAMPLES, "infected")
+    csv_path = os.path.join(tmp_path, "results.csv")
+    assert main(["benchmark", zip_path, "--password", "infected", "--label", "phishing",
+                 "--no-banner", "--csv", csv_path]) == 0
+    assert "Detection rate" in capsys.readouterr().out
+    with open(csv_path, encoding="utf-8") as f:
+        assert len(f.readlines()) == 3   # header + 2 emails
