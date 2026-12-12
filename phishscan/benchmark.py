@@ -11,11 +11,13 @@ benchmark compares its verdicts with your answer key:
 Safety: emails can be read straight from a zip file (even a password-protected
 one) WITHOUT extracting them. They are read into memory as text and never
 written to disk, so there's nothing to double-click and nothing for antivirus
-to quarantine.
+to quarantine. Emails are read ONE AT A TIME, so even a 1 GB collection
+needs very little memory, and anything over 25 MB is skipped.
 """
 
 import csv
 import os
+import random
 
 import pyzipper  # reads normal zips AND AES-encrypted ones (Python's zipfile can't)
 from rich.table import Table
@@ -34,47 +36,72 @@ class BenchmarkError(Exception):
     """A problem with the input (bad path, wrong password...), shown to the user as a message."""
 
 
-# ------------------------------------------------------------ loading emails
+# ------------------------------------------------------------ finding emails
+#
+# A collection can hold thousands of emails (Phishing Pot is about 1 GB).
+# So we never load them all at once: first we make a LIST OF NAMES, then
+# read + analyse + forget one email at a time. Memory use stays small,
+# no matter how big the collection is.
 
-def emails_in_folder(folder):
-    """All .eml files in a folder and its sub-folders, as (name, bytes) pairs."""
-    emails = []
+MAX_EMAIL_SIZE = 25 * 1024 * 1024   # skip anything bigger than 25 MB (real emails are far smaller)
+SAMPLE_SEED = 42                    # same seed = same random sample every run (repeatable exam)
+PROGRESS_EVERY = 250                # print a progress line every N emails
+
+
+def eml_paths_in_folder(folder):
+    """Paths of all .eml files in a folder and its sub-folders."""
+    paths = []
     for current_folder, sub_folders, files in os.walk(folder):
-        for name in sorted(files):
+        for name in files:
             if name.lower().endswith(".eml"):
-                path = os.path.join(current_folder, name)
-                with open(path, "rb") as f:
-                    emails.append((os.path.relpath(path, folder), f.read()))
-    return emails
+                paths.append(os.path.join(current_folder, name))
+    return sorted(paths)
 
 
-def emails_in_zip(zip_path, password=None):
-    """
-    All .eml files inside a zip, as (name, bytes) pairs.
-    They are read into memory only - nothing is extracted to disk.
-    """
-    emails = []
+def open_zip(zip_path, password=None):
+    """Open a zip (normal or AES-encrypted) for reading. Nothing is extracted."""
     try:
-        with pyzipper.AESZipFile(zip_path) as archive:
-            if password:
-                archive.setpassword(password.encode())
-            for name in sorted(archive.namelist()):
-                if name.lower().endswith(".eml"):
-                    emails.append((name, archive.read(name)))
-    except RuntimeError as error:
-        # pyzipper raises RuntimeError for a missing or wrong password
-        raise BenchmarkError(f"Could not open {zip_path}: {error}. Check --password.")
+        archive = pyzipper.AESZipFile(zip_path)
     except pyzipper.BadZipFile:
         raise BenchmarkError(f"{zip_path} is not a valid zip file.")
-    return emails
+    if password:
+        archive.setpassword(password.encode())
+    return archive
 
 
-def load_emails(source, password=None):
-    if os.path.isdir(source):
-        return emails_in_folder(source)
-    if os.path.isfile(source) and source.lower().endswith(".zip"):
-        return emails_in_zip(source, password)
-    raise BenchmarkError(f"{source} is not a folder or a .zip file.")
+def eml_names_in_zip(archive):
+    names = []
+    for name in archive.namelist():
+        if name.lower().endswith(".eml"):
+            names.append(name)
+    return sorted(names)
+
+
+def read_email(source, archive, name):
+    """
+    The raw bytes of ONE email, or None if it is too big to be a real email
+    (a guard against zip bombs and huge junk files).
+    """
+    if archive is not None:
+        if archive.getinfo(name).file_size > MAX_EMAIL_SIZE:
+            return None
+        try:
+            return archive.read(name)       # read into memory only, never written to disk
+        except RuntimeError as error:
+            # pyzipper raises RuntimeError for a missing or wrong password
+            raise BenchmarkError(f"Could not open {source}: {error}. Check --password.")
+
+    if os.path.getsize(name) > MAX_EMAIL_SIZE:
+        return None
+    with open(name, "rb") as f:
+        return f.read()
+
+
+def display_name(source, archive, name):
+    """Short name for the results: path inside the zip, or path inside the folder."""
+    if archive is not None:
+        return name
+    return os.path.relpath(name, source)
 
 
 # ------------------------------------------------------------ running the exam
@@ -88,41 +115,76 @@ def top_reasons(findings):
     return reasons[:3]
 
 
-def run_benchmark(source, label, password=None):
+def check_one(data, name, label):
+    """Analyse one email and mark PhishScan's answer right or wrong."""
+    try:
+        result = analyze_bytes(data, source=name)
+    except Exception as error:  # one broken email must not stop the whole exam
+        return {"name": name, "error": f"{type(error).__name__}: {error}"}
+
+    flagged = result["verdict"] != LIKELY_SAFE      # Suspicious or Malicious
+    if label == PHISHING:
+        correct = flagged          # phishing should be flagged
+    else:
+        correct = not flagged      # legit should NOT be flagged
+
+    # Keep only a small summary - not the whole result - so memory stays low.
+    return {
+        "name": name,
+        "verdict": result["verdict"],
+        "score": result["risk_score"],
+        "flagged": flagged,
+        "correct": correct,
+        "reasons": top_reasons(result["findings"]),
+        "error": None,
+    }
+
+
+def run_benchmark(source, label, password=None, limit=None, status=None):
     """
-    Returns (summary, results).
-    results is a list with one dictionary per email.
+    Returns (summary, results). results has one small dictionary per email.
+
+    limit  - only test a random sample of this many emails (same sample every run)
+    status - a rich Console to print progress lines on (optional)
     """
     if label not in (PHISHING, LEGIT):
         raise BenchmarkError("label must be 'phishing' or 'legit'")
 
-    emails = load_emails(source, password)
-    if not emails:
+    archive = None
+    if os.path.isdir(source):
+        names = eml_paths_in_folder(source)
+    elif os.path.isfile(source) and source.lower().endswith(".zip"):
+        archive = open_zip(source, password)
+        names = eml_names_in_zip(archive)
+    else:
+        raise BenchmarkError(f"{source} is not a folder or a .zip file.")
+
+    if not names:
+        if archive is not None:
+            archive.close()
         raise BenchmarkError(f"No .eml files found in {source}.")
 
+    found = len(names)
+    if limit and limit < found:
+        picker = random.Random(SAMPLE_SEED)
+        names = sorted(picker.sample(names, limit))
+
     results = []
-    for name, data in emails:
-        try:
-            result = analyze_bytes(data, source=name)
-        except Exception as error:  # one broken email must not stop the whole exam
-            results.append({"name": name, "error": f"{type(error).__name__}: {error}"})
-            continue
+    try:
+        for number, name in enumerate(names, start=1):
+            short_name = display_name(source, archive, name)
+            data = read_email(source, archive, name)
+            if data is None:
+                results.append({"name": short_name, "error": "skipped: larger than 25 MB"})
+            else:
+                results.append(check_one(data, short_name, label))
+            data = None   # forget this email before reading the next one
 
-        flagged = result["verdict"] != LIKELY_SAFE      # Suspicious or Malicious
-        if label == PHISHING:
-            correct = flagged          # phishing should be flagged
-        else:
-            correct = not flagged      # legit should NOT be flagged
-
-        results.append({
-            "name": name,
-            "verdict": result["verdict"],
-            "score": result["risk_score"],
-            "flagged": flagged,
-            "correct": correct,
-            "reasons": top_reasons(result["findings"]),
-            "error": None,
-        })
+            if status is not None and number % PROGRESS_EVERY == 0:
+                status.print(f"[INF] {number}/{len(names)} emails analysed...")
+    finally:
+        if archive is not None:
+            archive.close()
 
     analysed = [r for r in results if r["error"] is None]
     flagged_count = len([r for r in analysed if r["flagged"]])
@@ -131,7 +193,8 @@ def run_benchmark(source, label, password=None):
 
     summary = {
         "label": label,
-        "total": len(results),
+        "found": found,              # .eml files in the source
+        "total": len(results),       # how many we tested (smaller if --limit was used)
         "analysed": len(analysed),
         "errors": len(results) - len(analysed),
         "flagged": flagged_count,
@@ -148,6 +211,9 @@ def run_benchmark(source, label, password=None):
 def print_benchmark(summary, results, console, show_wrong=20):
     label = summary["label"]
     console.print(Text(f"Benchmark: {summary['total']} emails labelled '{label}'", style="bold " + ACCENT))
+    if summary["total"] < summary["found"]:
+        console.print(Text(f"  Random sample of {summary['total']} out of {summary['found']} "
+                           f"(seed {SAMPLE_SEED}, so the same sample every run)", style="dim"))
     console.print()
 
     if label == PHISHING:

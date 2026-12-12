@@ -496,3 +496,23 @@ def test_benchmark_command_and_csv(tmp_path, capsys):
     assert "Detection rate" in capsys.readouterr().out
     with open(csv_path, encoding="utf-8") as f:
         assert len(f.readlines()) == 3   # header + 2 emails
+
+
+def test_benchmark_limit_takes_the_same_random_sample_every_run(tmp_path):
+    from phishscan.benchmark import run_benchmark
+
+    folder = make_corpus(tmp_path, PHISH_SAMPLES + ["legit_github_notification.eml"])
+    first, first_results = run_benchmark(str(folder), "phishing", limit=2)
+    second, second_results = run_benchmark(str(folder), "phishing", limit=2)
+    assert first["found"] == 3 and first["total"] == 2
+    assert [r["name"] for r in first_results] == [r["name"] for r in second_results]
+
+
+def test_benchmark_skips_emails_that_are_too_big(tmp_path, monkeypatch):
+    import phishscan.benchmark as benchmark
+
+    monkeypatch.setattr(benchmark, "MAX_EMAIL_SIZE", 10)   # pretend every email is "huge"
+    zip_path = make_encrypted_zip(tmp_path, PHISH_SAMPLES, "infected")
+    summary, results = benchmark.run_benchmark(zip_path, "phishing", password="infected")
+    assert summary["errors"] == 2 and summary["analysed"] == 0
+    assert "larger than 25 MB" in results[0]["error"]

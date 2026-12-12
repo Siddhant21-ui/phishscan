@@ -59,6 +59,8 @@ def build_argument_parser():
     bench.add_argument("--password", help="password of the zip file, if it has one")
     bench.add_argument("--csv", metavar="FILE", help="also save one row per email to a CSV file")
     bench.add_argument("--show", type=int, default=20, help="how many wrong answers to list (default 20)")
+    bench.add_argument("--limit", type=int, metavar="N",
+                       help="only test a random sample of N emails (the same sample every run)")
     bench.add_argument("--no-banner", action="store_true", help="don't print the startup banner")
     bench.add_argument("--no-color", action="store_true", help="turn off colours")
     return parser
@@ -132,7 +134,8 @@ def run_benchmark_command(args):
     if not args.no_banner:
         print_banner(status)
     try:
-        summary, results = run_benchmark(args.source, args.label, args.password)
+        summary, results = run_benchmark(args.source, args.label, args.password,
+                                         limit=args.limit, status=status)
     except BenchmarkError as error:
         log(status, "ERR", str(error), "bold red")
         return 1
