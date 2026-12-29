@@ -61,6 +61,8 @@ def build_argument_parser():
     bench.add_argument("--show", type=int, default=20, help="how many wrong answers to list (default 20)")
     bench.add_argument("--limit", type=int, metavar="N",
                        help="only test a random sample of N emails (the same sample every run)")
+    bench.add_argument("--ignore-filters", action="store_true",
+                       help="skip Microsoft 365 / SpamAssassin verdicts, to measure PhishScan's own checks")
     bench.add_argument("--no-banner", action="store_true", help="don't print the startup banner")
     bench.add_argument("--no-color", action="store_true", help="turn off colours")
     return parser
@@ -135,7 +137,8 @@ def run_benchmark_command(args):
         print_banner(status)
     try:
         summary, results = run_benchmark(args.source, args.label, args.password,
-                                         limit=args.limit, status=status)
+                                         limit=args.limit, status=status,
+                                         ignore_filters=args.ignore_filters)
     except BenchmarkError as error:
         log(status, "ERR", str(error), "bold red")
         return 1

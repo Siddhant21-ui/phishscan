@@ -572,3 +572,17 @@ def test_from_with_two_at_signs_is_still_read():
 def test_from_with_no_address_is_still_reported_as_unreadable():
     email = make_email('From: "Facebook" <>')
     assert "Missing or unreadable From address" in titles(sender.run(email, DEFAULT_SETTINGS))
+
+
+# ------------------------------------------------------- benchmark --ignore-filters
+
+def test_benchmark_can_ignore_other_spam_filters(tmp_path):
+    from phishscan.benchmark import run_benchmark
+
+    raw = "From: Ann <ann@example.org>\nX-Forefront-Antispam-Report: SCL:9;CAT:HPHISH;SFV:SPM;\n\nHello"
+    (tmp_path / "flagged.eml").write_text(raw)
+    normal = run_benchmark(str(tmp_path), "phishing")[1][0]
+    own = run_benchmark(str(tmp_path), "phishing", ignore_filters=True)[1][0]
+    assert any("Microsoft 365" in reason for reason in normal["reasons"])
+    assert not any("Microsoft 365" in reason for reason in own["reasons"])
+    assert own["score"] < normal["score"]

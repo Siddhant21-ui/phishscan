@@ -24,7 +24,7 @@ from rich.table import Table
 from rich.text import Text
 
 from phishscan.analyzer import analyze_bytes
-from phishscan.models import HIGH, MEDIUM
+from phishscan.models import DEFAULT_SETTINGS, HIGH, MEDIUM
 from phishscan.report import ACCENT, VERDICT_STYLES, make_safe
 from phishscan.scoring import LIKELY_SAFE
 
@@ -115,10 +115,10 @@ def top_reasons(findings):
     return reasons[:3]
 
 
-def check_one(data, name, label):
+def check_one(data, name, label, settings=None):
     """Analyse one email and mark PhishScan's answer right or wrong."""
     try:
-        result = analyze_bytes(data, source=name)
+        result = analyze_bytes(data, source=name, settings=settings)
     except Exception as error:  # one broken email must not stop the whole exam
         return {"name": name, "error": f"{type(error).__name__}: {error}"}
 
@@ -140,13 +140,19 @@ def check_one(data, name, label):
     }
 
 
-def run_benchmark(source, label, password=None, limit=None, status=None):
+def run_benchmark(source, label, password=None, limit=None, status=None, ignore_filters=False):
     """
     Returns (summary, results). results has one small dictionary per email.
 
     limit  - only test a random sample of this many emails (same sample every run)
     status - a rich Console to print progress lines on (optional)
+    ignore_filters - skip the verdicts of other spam filters (Microsoft 365,
+                     SpamAssassin), to measure what PhishScan finds by itself
     """
+    settings = dict(DEFAULT_SETTINGS)
+    if ignore_filters:
+        settings["skip_checks"] = ["filters"]
+
     if label not in (PHISHING, LEGIT):
         raise BenchmarkError("label must be 'phishing' or 'legit'")
 
@@ -177,7 +183,7 @@ def run_benchmark(source, label, password=None, limit=None, status=None):
             if data is None:
                 results.append({"name": short_name, "error": "skipped: larger than 25 MB"})
             else:
-                results.append(check_one(data, short_name, label))
+                results.append(check_one(data, short_name, label, settings))
             data = None   # forget this email before reading the next one
 
             if status is not None and number % PROGRESS_EVERY == 0:
@@ -193,6 +199,7 @@ def run_benchmark(source, label, password=None, limit=None, status=None):
 
     summary = {
         "label": label,
+        "ignore_filters": ignore_filters,
         "found": found,              # .eml files in the source
         "total": len(results),       # how many we tested (smaller if --limit was used)
         "analysed": len(analysed),
@@ -214,6 +221,8 @@ def print_benchmark(summary, results, console, show_wrong=20):
     if summary["total"] < summary["found"]:
         console.print(Text(f"  Random sample of {summary['total']} out of {summary['found']} "
                            f"(seed {SAMPLE_SEED}, so the same sample every run)", style="dim"))
+    if summary["ignore_filters"]:
+        console.print(Text("  Ignoring Microsoft 365 / SpamAssassin verdicts (PhishScan's own checks only)", style="dim"))
     console.print()
 
     if label == PHISHING:

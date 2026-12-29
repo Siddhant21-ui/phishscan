@@ -22,6 +22,8 @@ ALL_CHECKS = [
 def run_all(email, settings):
     findings = []
     for category, check_function in ALL_CHECKS:
+        if category in settings.get("skip_checks", []):
+            continue
         try:
             findings.extend(check_function(email, settings))
         except Exception as error:
