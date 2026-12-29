@@ -6,6 +6,7 @@ import unicodedata
 from phishscan.models import HIGH, LOW, MEDIUM, OK, Finding
 from phishscan.utils import lookalike
 from phishscan.utils.domains import FREE_MAIL_DOMAINS, main_domain, same_org
+from phishscan.utils.japanese import claimed_company, foreign_country_ending
 from phishscan.utils.randomness import looks_random
 
 CATEGORY = "sender"
@@ -102,6 +103,14 @@ def run(email, settings):
             brand_problem = True
             break  # one brand complaint is enough
 
+    # 2a. Company names written the way Japanese phishing writes them.
+    company = claimed_company(sender["name"], sender_domain)
+    if company and not brand_problem:
+        findings.append(Finding(CATEGORY, f"Display name claims to be {company}", MEDIUM,
+                                f"'{sender['name']}' but sent from {main_domain(sender_domain)}"))
+        problems_found = True
+        brand_problem = True
+
     # 2b. The same idea for companies that are NOT in our brand list.
     if not brand_problem:
         company = unmatched_company_name(sender["name"], sender_domain)
@@ -136,6 +145,13 @@ def run(email, settings):
     if main_domain(sender_domain) == lookalike.MICROSOFT_TENANT_DOMAIN:
         findings.append(Finding(CATEGORY, "Sent from a default Microsoft 365 domain", MEDIUM,
                                 f"{sender_domain} is a starter domain anyone can get, not a company's own domain"))
+        problems_found = True
+
+    # 3d. A Japanese email from, for example, a Chinese domain.
+    ending = foreign_country_ending(sender["name"] + " " + email.subject, sender_domain)
+    if ending:
+        findings.append(Finding(CATEGORY, "Japanese email from another country's domain", MEDIUM,
+                                f"Written in Japanese but sent from {sender_domain} (.{ending})"))
         problems_found = True
 
     # 4. Reply-To sending your answer somewhere else.

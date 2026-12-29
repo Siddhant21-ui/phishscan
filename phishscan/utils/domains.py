@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 TWO_PART_ENDINGS = [
     "co.uk", "org.uk", "ac.uk", "gov.uk",
     "co.in", "org.in", "net.in", "gov.in", "ac.in", "edu.in",
-    "com.au", "net.au", "org.au", "co.nz", "co.jp", "com.br",
+    "com.au", "net.au", "org.au", "co.nz", "co.jp", "go.jp", "or.jp", "ne.jp", "com.br",
     "com.sg", "com.cn", "com.mx", "co.za",
 ]
 

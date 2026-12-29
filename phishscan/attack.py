@@ -86,6 +86,7 @@ RULES = [
     ("Company-style name doesn't match the sender's domain", ["T1684.001"]),
     ("Display name contains a different email address", ["T1684.002"]),
     ("Reply-To mismatch", ["T1684.002"]),
+    ("Japanese email from another country's domain", ["T1583.001"]),
     ("Sent from a default Microsoft 365 domain", ["T1684.001"]),
     ("Possible forged Authentication-Results header", ["T1684.002"]),
     ("DMARC fail", ["T1684.002"]),

@@ -6,6 +6,7 @@ the tool, and checks the answer with `assert`.
 """
 
 import os
+from email.header import Header
 
 from phishscan.analyzer import analyze_file
 from phishscan.checks import attachments, auth, content, links, sender
@@ -676,3 +677,49 @@ def test_link_to_free_hosting_is_one_medium_clue():
 def test_normal_google_links_are_not_free_hosting():
     email = make_email("From: Ann <ann@example.org>", "https://www.google.com/x https://fonts.googleapis.com/y")
     assert HOSTING not in titles(links.run(email, DEFAULT_SETTINGS))
+
+
+# ------------------------------------------------ experiment 5: Japanese phishing
+
+FOREIGN = "Japanese email from another country's domain"
+
+
+def japanese_headers(name, address, subject):
+    """Real mail apps encode non-English header text as =?utf-8?b?...?="""
+    def encode(text):
+        return Header(text, "utf-8").encode()
+    return f"From: {encode(name)} <{address}>\nSubject: {encode(subject)}"
+
+
+def japanese_titles(name, address, subject):
+    return titles(sender.run(make_email(japanese_headers(name, address, subject)), DEFAULT_SETTINGS))
+
+
+def test_japanese_company_name_from_chinese_domain_is_suspicious():
+    # Shape of the missed emails: real company name, throwaway .cn domain, passing DMARC
+    from phishscan.analyzer import analyze_bytes
+
+    raw = (japanese_headers("ヨドバシ・ドット・コム", "info.abc@service.example.cn", "「お客様情報」変更依頼受付のご連絡")
+           + "\nAuthentication-Results: mx.example; spf=pass; dkim=pass header.d=service.example.cn; dmarc=pass\n\nHello")
+    result = analyze_bytes(raw.encode("utf-8"))
+    assert "Display name claims to be Yodobashi" in titles(result["findings"])
+    assert FOREIGN in titles(result["findings"])
+    assert result["verdict"] == "SUSPICIOUS"
+
+
+def test_real_japanese_companies_are_fine():
+    ok = ["Sender identity is consistent"]
+    assert japanese_titles("ヨドバシ・ドット・コム", "info@mail.yodobashi.com", "ご注文ありがとうございます") == ok
+    assert japanese_titles("e-Tax(国税電子申告・納税システム)", "info@e-tax.nta.go.jp", "メッセージのお知らせ") == ok
+
+
+def test_language_clue_needs_japanese_text_and_a_foreign_country():
+    assert FOREIGN in japanese_titles("Ann", "a@shop.cn", "お荷物のお知らせ")
+    assert FOREIGN not in japanese_titles("Ann", "a@shop.com", "お荷物のお知らせ")   # .com is used everywhere
+    assert FOREIGN not in japanese_titles("Ann", "a@shop.cn", "订单通知")              # Chinese from China is normal
+    assert FOREIGN not in japanese_titles("Ann", "a@shop.cn", "Your order")
+
+
+def test_known_brand_and_japanese_name_are_not_counted_twice():
+    found = japanese_titles("Apple e-Tax", "a@service.example.cn", "Hello")
+    assert len([t for t in found if t.startswith("Display name claims")]) == 1
