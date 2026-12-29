@@ -586,3 +586,33 @@ def test_benchmark_can_ignore_other_spam_filters(tmp_path):
     assert any("Microsoft 365" in reason for reason in normal["reasons"])
     assert not any("Microsoft 365" in reason for reason in own["reasons"])
     assert own["score"] < normal["score"]
+
+
+# ------------------------------------- experiment 2: display name vs sender domain
+
+NAME_MISMATCH = "Company-style name doesn't match the sender's domain"
+
+
+def sender_titles(from_header):
+    return titles(sender.run(make_email("From: " + from_header), DEFAULT_SETTINGS))
+
+
+def test_unknown_company_name_from_unrelated_domain_is_flagged():
+    # The real email the click-tracker rule cost us (Phishing Pot sample-324)
+    assert NAME_MISMATCH in sender_titles("Moonpay Support Team <no-reply.kz@imprentayvinilos.com>")
+
+
+def test_company_name_that_matches_its_domain_is_fine():
+    assert NAME_MISMATCH not in sender_titles("Moonpay Support Team <help@mail.moonpay.com>")
+    assert NAME_MISMATCH not in sender_titles("HDFC Bank Alerts <alerts@hdfcbank.net>")
+
+
+def test_people_and_nameless_departments_are_not_flagged():
+    assert NAME_MISMATCH not in sender_titles("Scott Duffy <no-reply@e.udemymail.com>")
+    assert NAME_MISMATCH not in sender_titles("Support Team <help@example.org>")
+
+
+def test_known_brand_is_reported_only_once():
+    found = sender_titles("PayPal Support Team <a@unrelated.example>")
+    assert "Display name claims to be Paypal" in found
+    assert NAME_MISMATCH not in found

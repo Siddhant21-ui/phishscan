@@ -1,6 +1,7 @@
 """Station 1 - who does the email CLAIM to be from, and do the claims agree?"""
 
 import re
+import unicodedata
 
 from phishscan.models import HIGH, LOW, MEDIUM, OK, Finding
 from phishscan.utils import lookalike
@@ -10,6 +11,54 @@ CATEGORY = "sender"
 
 # Finds an email address written inside some text
 EMAIL_PATTERN = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+# Words that make a display name sound like a company department.
+COMPANY_WORDS = [
+    "support", "team", "security", "service", "services", "billing", "account", "accounts",
+    "customer", "helpdesk", "desk", "notification", "notifications", "alert", "alerts", "care",
+    "center", "centre", "payment", "payments", "delivery", "department", "admin",
+    "administrator", "verification", "rewards", "bank",
+]
+
+# Words that don't name anybody, so they can't be compared with the domain.
+GENERIC_WORDS = COMPANY_WORDS + [
+    "from", "your", "mail", "email", "online", "info", "news", "newsletter", "reply", "noreply",
+    "group", "official", "user", "hello", "contact", "sales", "store", "shop", "weekly", "daily",
+    "update", "updates", "member", "members", "important", "message", "messages", "notice",
+    "system", "office", "international", "global", "code", "check", "paid", "receipt", "invoice",
+    "first", "free",
+]
+
+
+def plain_words(text):
+    """'Café Support' -> ['cafe', 'support']  (small letters, accents removed)"""
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return re.findall(r"[a-z0-9]+", text)
+
+
+def unmatched_company_name(display_name, domain):
+    """
+    "Moonpay Support Team" sent from imprentayvinilos.com -> "moonpay"
+
+    If the name sounds like a company department, at least one of its naming
+    words should appear in the domain. Returns those words when none of them
+    does, or "" when everything looks fine. No brand list is needed.
+    """
+    # An email address inside the name is a different trick (check 1).
+    words = plain_words(re.sub(r"\S*@\S*", " ", display_name))
+    if not any(word in COMPANY_WORDS for word in words):
+        return ""
+
+    naming_words = []
+    for word in words:
+        if len(word) >= 4 and not word.isdigit() and word not in GENERIC_WORDS:
+            naming_words.append(word)
+
+    joined_domain = domain.lower().replace("-", "").replace(".", "")
+    for word in naming_words:
+        if word in joined_domain:
+            return ""
+    return " ".join(naming_words)
 
 
 def run(email, settings):
@@ -33,6 +82,7 @@ def run(email, settings):
 
     # 2. Display name claims a brand, but the domain doesn't belong to that brand.
     display_name = sender["name"].lower()
+    brand_problem = False
     for brand, official_domains in lookalike.BRANDS.items():
         brand_mentioned = re.search(r"\b" + brand + r"\b", display_name)
         if brand_mentioned and main_domain(sender_domain) not in official_domains:
@@ -45,7 +95,16 @@ def run(email, settings):
             findings.append(Finding(CATEGORY, f"Display name claims to be {brand.title()}", severity,
                                     f"'{sender['name']}' but sent from {where} ({sender['address']})"))
             problems_found = True
+            brand_problem = True
             break  # one brand complaint is enough
+
+    # 2b. The same idea for companies that are NOT in our brand list.
+    if not brand_problem:
+        company = unmatched_company_name(sender["name"], sender_domain)
+        if company:
+            findings.append(Finding(CATEGORY, "Company-style name doesn't match the sender's domain", MEDIUM,
+                                    f"'{sender['name']}' but '{company}' doesn't appear in {sender_domain}"))
+            problems_found = True
 
     # 3. Lookalike sending domain (paypa1.com, rnicrosoft.com...)
     problem = lookalike.check_host(sender_domain)

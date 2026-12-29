@@ -80,6 +80,7 @@ RULES = [
     ("Lookalike domain in link", ["T1583.001", "T1566.002"]),
     ("Internationalised (punycode) domain", ["T1583.001"]),
     ("Display name claims to be", ["T1684.001"]),
+    ("Company-style name doesn't match the sender's domain", ["T1684.001"]),
     ("Display name contains a different email address", ["T1684.002"]),
     ("Reply-To mismatch", ["T1684.002"]),
     ("Possible forged Authentication-Results header", ["T1684.002"]),
