@@ -93,6 +93,7 @@ RULES = [
     ("Link text and destination don't match", ["T1566.002", "T1204.001"]),
     ("Link points to a raw IP address", ["T1566.002", "T1204.001"]),
     ("Shortened link hides the destination", ["T1566.002"]),
+    ("Link to a page on free cloud hosting", ["T1566.002", "T1204.001"]),
     ("Script/data link", ["T1566.002", "T1204.001"]),
     ("Double extension", ["T1566.001", "T1036.007", "T1204.002"]),
     ("Filename uses right-to-left trick", ["T1566.001", "T1036.002", "T1204.002"]),

@@ -659,3 +659,20 @@ def test_onmicrosoft_sender_is_a_medium_clue():
     findings = sender.run(make_email("From: Ann <ann@contoso.onmicrosoft.com>"), DEFAULT_SETTINGS)
     assert [f.severity for f in findings if "default Microsoft 365" in f.title] == [MEDIUM]
     assert "Lookalike sender domain" not in titles(findings)
+
+
+# ------------------------------------------------- experiment 4: free cloud hosting
+
+HOSTING = "Link to a page on free cloud hosting"
+
+
+def test_link_to_free_hosting_is_one_medium_clue():
+    email = make_email("From: Ann <ann@example.org>",
+                       "https://pay-now.web.app/x and https://storage.googleapis.com/bucket/a.html")
+    found = [f for f in links.run(email, DEFAULT_SETTINGS) if f.title == HOSTING]
+    assert [f.severity for f in found] == [MEDIUM]   # reported once, not once per link
+
+
+def test_normal_google_links_are_not_free_hosting():
+    email = make_email("From: Ann <ann@example.org>", "https://www.google.com/x https://fonts.googleapis.com/y")
+    assert HOSTING not in titles(links.run(email, DEFAULT_SETTINGS))

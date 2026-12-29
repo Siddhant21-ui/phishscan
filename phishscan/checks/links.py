@@ -5,7 +5,7 @@ import re
 from phishscan.checks.auth import verified_sender_domain
 from phishscan.models import HIGH, INFO, LOW, MEDIUM, OK, Finding
 from phishscan.utils import lookalike
-from phishscan.utils.domains import URL_SHORTENERS, defang, host_of_url, is_ip, main_domain, same_org
+from phishscan.utils.domains import URL_SHORTENERS, defang, free_hosting_service, host_of_url, is_ip, main_domain, same_org
 from phishscan.utils.randomness import looks_random
 
 CATEGORY = "links"
@@ -103,6 +103,16 @@ def run(email, settings):
             findings.append(Finding(CATEGORY, "Lookalike domain in link", HIGH,
                                     f"{defang(problem['host'])} {problem['reason']}"))
             problems_found = True
+
+    # A page on a free cloud service. Also reported once per email.
+    for link in links:
+        host = host_of_url(link["href"])
+        service = free_hosting_service(host)
+        if service:
+            findings.append(Finding(CATEGORY, "Link to a page on free cloud hosting", MEDIUM,
+                                    f"{defang(host)} - anyone can publish a page on {defang(service)}"))
+            problems_found = True
+            break
 
     # A weak clue, reported once however many random-looking domains there are.
     for domain in domains:

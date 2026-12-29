@@ -27,6 +27,25 @@ URL_SHORTENERS = [
     "v.gd", "lnkd.in",
 ]
 
+# Cloud services where anybody can put a web page online for free, in minutes.
+# The page sits on a trusted name (Google, Microsoft...), so blocklists let it through.
+FREE_HOSTING = [
+    "run.app", "web.app", "firebaseapp.com", "appspot.com", "cloudfunctions.net",
+    "storage.googleapis.com", "web.core.windows.net", "azurewebsites.net",
+    "pages.dev", "workers.dev", "r2.dev", "vercel.app", "netlify.app", "github.io",
+    "herokuapp.com", "weebly.com", "wixsite.com", "000webhostapp.com", "glitch.me",
+    "digitaloceanspaces.com", "backblazeb2.com", "ipfs.io",
+]
+
+
+def free_hosting_service(host):
+    """'my-page.web.app' -> 'web.app', or "" for a normal website."""
+    host = clean_host(host)
+    for service in FREE_HOSTING:
+        if host == service or host.endswith("." + service):
+            return service
+    return ""
+
 
 def clean_host(host):
     """'Mail.Example.COM.' -> 'mail.example.com'"""
