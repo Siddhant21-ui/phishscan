@@ -554,3 +554,21 @@ def test_benchmark_skips_emails_that_are_too_big(tmp_path, monkeypatch):
     summary, results = benchmark.run_benchmark(zip_path, "phishing", password="infected")
     assert summary["errors"] == 2 and summary["analysed"] == 0
     assert "larger than 25 MB" in results[0]["error"]
+
+
+# ------------------------------------------------- messy From headers (Phishing Pot)
+
+def test_from_with_unquoted_comma_is_still_read():
+    email = make_email("From: Microsoft account team ,_<no-reply@access-accsecurity.com>")
+    assert email.sender["domain"] == "access-accsecurity.com"
+    assert email.sender["name"].startswith("Microsoft account team")
+
+
+def test_from_with_two_at_signs_is_still_read():
+    email = make_email("From: LolaJack <lola@pot@gij.uk>")
+    assert email.sender["domain"] == "gij.uk"
+
+
+def test_from_with_no_address_is_still_reported_as_unreadable():
+    email = make_email('From: "Facebook" <>')
+    assert "Missing or unreadable From address" in titles(sender.run(email, DEFAULT_SETTINGS))

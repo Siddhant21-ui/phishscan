@@ -90,6 +90,36 @@ def read_first_address(msg, header_name):
     return None
 
 
+# The address inside the LAST <...> of a header:  Some Name <user@example.com>
+ANGLE_ADDRESS = re.compile(r"<\s*([^<>\s]+@[^<>\s@]+)\s*>\s*$")
+
+
+def read_sender(msg):
+    """
+    Read the From header, even when it breaks the rules.
+
+    Python's address reader gives up on messy headers such as
+        Microsoft account team ,_<no-reply@evil.com>     (a comma without quotes)
+        Name <user@name@evil.com>                        (two @ signs)
+    but mail apps still show them, so phishing emails use them. When Python
+    doesn't find exactly one address, we read the part between < and > ourselves.
+    """
+    addresses = read_addresses(msg, "From")
+    if len(addresses) == 1 and addresses[0]["domain"]:
+        return addresses[0]     # a normal, tidy header
+
+    raw = unfold(msg.get("From") or "")
+    match = ANGLE_ADDRESS.search(raw)
+    if match and raw.count("<") == 1:
+        name = decode_text(raw[:match.start()].strip()).strip(' "')
+        return make_address(name, match.group(1))
+
+    for address in addresses:
+        if address["domain"]:
+            return address
+    return read_first_address(msg, "From")
+
+
 def read_part_text(part):
     """Decode one text part of the email (base64 / quoted-printable -> text)."""
     payload = part.get_payload(decode=True)
@@ -151,7 +181,7 @@ def parse_bytes(data):
     email.subject = unfold(decode_text(msg.get("Subject")))
     for name, value in msg.items():
         email.headers.append((name, unfold(value)))
-    email.sender = read_first_address(msg, "From")
+    email.sender = read_sender(msg)
     email.reply_to = read_addresses(msg, "Reply-To")
     email.return_path = read_first_address(msg, "Return-Path")
     email.recipients = read_addresses(msg, "To") + read_addresses(msg, "Cc")
