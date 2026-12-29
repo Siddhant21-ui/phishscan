@@ -616,3 +616,31 @@ def test_known_brand_is_reported_only_once():
     found = sender_titles("PayPal Support Team <a@unrelated.example>")
     assert "Display name claims to be Paypal" in found
     assert NAME_MISMATCH not in found
+
+
+# ------------------------------- experiment 3: random-looking domains, trust words
+
+def test_random_looking_domains_are_spotted():
+    from phishscan.utils.randomness import looks_random
+
+    assert looks_random("teretmoneyfic.zcabskst9.cn")
+    assert looks_random("gojjvyaogmvjsg.com")
+    assert looks_random("zcabskst-secure-login.com")   # adding real words doesn't hide it
+
+
+def test_normal_domains_do_not_look_random():
+    from phishscan.utils.randomness import looks_random
+
+    for domain in ["hdfcbank.com", "e2.udemymail.com", "imprentayvinilos.com", "paypal.com", "203.0.113.5"]:
+        assert looks_random(domain) == ""
+
+
+def test_random_domain_and_trust_word_are_only_weak_clues():
+    email = make_email("From: Ann <ann@zcabskst-secure.cn>", "See https://zcabskst9.cn/x and https://qwrtplkj.cn/y")
+    found = sender.run(email, DEFAULT_SETTINGS) + links.run(email, DEFAULT_SETTINGS)
+    weak = [f for f in found if "andom-looking" in f.title or "trust word" in f.title]
+    assert [f.severity for f in weak] == [LOW, LOW, LOW]   # links are reported once
+
+
+def test_official_domain_with_a_trust_word_is_fine():
+    assert "Sender domain uses a trust word" not in sender_titles("Microsoft <a@microsoftonline.com>")

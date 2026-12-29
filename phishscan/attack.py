@@ -78,6 +78,9 @@ TECHNIQUE_MITIGATIONS = {
 RULES = [
     ("Lookalike sender domain", ["T1583.001", "T1684.001"]),
     ("Lookalike domain in link", ["T1583.001", "T1566.002"]),
+    ("Random-looking sender domain", ["T1583.001"]),
+    ("Random-looking domain in link", ["T1583.001"]),
+    ("Sender domain uses a trust word", ["T1583.001"]),
     ("Internationalised (punycode) domain", ["T1583.001"]),
     ("Display name claims to be", ["T1684.001"]),
     ("Company-style name doesn't match the sender's domain", ["T1684.001"]),

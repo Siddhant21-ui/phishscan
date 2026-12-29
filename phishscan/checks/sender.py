@@ -6,6 +6,7 @@ import unicodedata
 from phishscan.models import HIGH, LOW, MEDIUM, OK, Finding
 from phishscan.utils import lookalike
 from phishscan.utils.domains import FREE_MAIL_DOMAINS, main_domain, same_org
+from phishscan.utils.randomness import looks_random
 
 CATEGORY = "sender"
 
@@ -28,6 +29,9 @@ GENERIC_WORDS = COMPANY_WORDS + [
     "system", "office", "international", "global", "code", "check", "paid", "receipt", "invoice",
     "first", "free",
 ]
+
+# Words attackers put in a domain to make it feel safe (secure-login.com).
+TRUST_WORDS = ["secure", "security", "login", "signin", "logon", "verify", "verification", "account", "update"]
 
 
 def plain_words(text):
@@ -111,6 +115,21 @@ def run(email, settings):
     if problem:
         findings.append(Finding(CATEGORY, "Lookalike sender domain", HIGH, f"{problem['host']} {problem['reason']}"))
         problems_found = True
+
+    # 3b. Two weak clues about the domain itself. LOW: they only matter next to others.
+    reason = looks_random(sender_domain)
+    if reason:
+        findings.append(Finding(CATEGORY, "Random-looking sender domain", LOW, f"{sender_domain}: {reason}"))
+        problems_found = True
+
+    if not problem and not lookalike.is_official_domain(main_domain(sender_domain)):
+        domain_name = main_domain(sender_domain).split(".")[0]
+        for word in TRUST_WORDS:
+            if word in domain_name:
+                findings.append(Finding(CATEGORY, "Sender domain uses a trust word", LOW,
+                                        f"{sender_domain} contains '{word}'"))
+                problems_found = True
+                break
 
     # 4. Reply-To sending your answer somewhere else.
     for reply in email.reply_to:

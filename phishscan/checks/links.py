@@ -6,6 +6,7 @@ from phishscan.checks.auth import verified_sender_domain
 from phishscan.models import HIGH, INFO, LOW, MEDIUM, OK, Finding
 from phishscan.utils import lookalike
 from phishscan.utils.domains import URL_SHORTENERS, defang, host_of_url, is_ip, main_domain, same_org
+from phishscan.utils.randomness import looks_random
 
 CATEGORY = "links"
 
@@ -102,6 +103,14 @@ def run(email, settings):
             findings.append(Finding(CATEGORY, "Lookalike domain in link", HIGH,
                                     f"{defang(problem['host'])} {problem['reason']}"))
             problems_found = True
+
+    # A weak clue, reported once however many random-looking domains there are.
+    for domain in domains:
+        reason = looks_random(domain)
+        if reason:
+            findings.append(Finding(CATEGORY, "Random-looking domain in link", LOW, f"{defang(domain)}: {reason}"))
+            problems_found = True
+            break
 
     if not problems_found:
         findings.append(Finding(CATEGORY, "No suspicious links", OK))
