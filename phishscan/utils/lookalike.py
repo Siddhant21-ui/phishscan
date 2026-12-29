@@ -57,6 +57,9 @@ LOOKALIKE_CHARACTERS = {
 # before we call it a typo-squat. 0.8 catches "amazom" vs "amazon".
 SIMILARITY_LIMIT = 0.8
 
+# The free starter domain of every Microsoft 365 customer (attackers sign up too).
+MICROSOFT_TENANT_DOMAIN = "onmicrosoft.com"
+
 
 def is_official_domain(domain):
     for official_list in BRANDS.values():
@@ -97,6 +100,13 @@ def check_host(host):
         return None
     if is_official_domain(main_domain(host)):
         return None
+
+    # "yourcompany.onmicrosoft.com" is REAL: Microsoft gives one to every Microsoft 365
+    # customer. So "onmicrosoft" is no imitation - only judge the part before it.
+    if main_domain(host) == MICROSOFT_TENANT_DOMAIN:
+        host = host[:-len(MICROSOFT_TENANT_DOMAIN)].rstrip(".")
+        if host == "":
+            return None
 
     # Split the host into words: "login.paypa1-secure.com" ->
     # ["login", "paypa1-secure", "com", "login", "paypa1", "secure", "com"]

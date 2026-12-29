@@ -2,7 +2,7 @@
 
 **Offline phishing email triage for SOC analysts.** Give PhishScan a raw `.eml` file and it walks through an 8-step phishing triage method: it checks the sender, SPF/DKIM/DMARC, the delivery path, the mail provider's spam verdict, links, attachments and wording. It collects the indicators (IOCs), maps the evidence to **MITRE ATT&CK** techniques, checks escalation criteria, and gives you a risk score, a verdict and next steps, on screen or as a PDF report.
 
-![Python](https://img.shields.io/badge/python-3.9%2B-blue) ![Tests](https://img.shields.io/badge/tests-67%20passing-brightgreen) ![MITRE ATT&CK](https://img.shields.io/badge/MITRE%20ATT%26CK-v20-red) ![License](https://img.shields.io/badge/license-MIT-lightgrey) ![Status](https://img.shields.io/badge/status-active%20development-orange)
+![Python](https://img.shields.io/badge/python-3.9%2B-blue) ![Tests](https://img.shields.io/badge/tests-69%20passing-brightgreen) ![MITRE ATT&CK](https://img.shields.io/badge/MITRE%20ATT%26CK-v20-red) ![License](https://img.shields.io/badge/license-MIT-lightgrey) ![Status](https://img.shields.io/badge/status-active%20development-orange)
 
 ![PhishScan terminal report](docs/screenshots/terminal-report-start.png)
 
@@ -254,7 +254,7 @@ Everything in a report comes from an attacker-controlled email, so PhishScan:
 
 ## Testing and real-world validation
 
-**67 tests** cover the parser, every check, scoring, indicators, escalation logic, PDF output and three sample emails.
+**69 tests** cover the parser, every check, scoring, indicators, escalation logic, PDF output and three sample emails.
 
 Tests written by the same person who wrote the code share the same blind spots, so PhishScan was also run against a **real phishing-awareness email delivered through Microsoft 365**. That run exposed bugs the tests had missed: Windows line endings in headers, IPv6 origin IPs in Microsoft's format, and Microsoft's own spam verdict being ignored. All three are now fixed and covered by regression tests.
 

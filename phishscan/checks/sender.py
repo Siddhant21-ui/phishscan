@@ -131,6 +131,13 @@ def run(email, settings):
                 problems_found = True
                 break
 
+    # 3c. A real Microsoft domain, but anybody can sign up for one. Companies normally
+    #     send from their own domain instead.
+    if main_domain(sender_domain) == lookalike.MICROSOFT_TENANT_DOMAIN:
+        findings.append(Finding(CATEGORY, "Sent from a default Microsoft 365 domain", MEDIUM,
+                                f"{sender_domain} is a starter domain anyone can get, not a company's own domain"))
+        problems_found = True
+
     # 4. Reply-To sending your answer somewhere else.
     for reply in email.reply_to:
         if reply["domain"] and not same_org(reply["domain"], sender_domain):

@@ -644,3 +644,18 @@ def test_random_domain_and_trust_word_are_only_weak_clues():
 
 def test_official_domain_with_a_trust_word_is_fine():
     assert "Sender domain uses a trust word" not in sender_titles("Microsoft <a@microsoftonline.com>")
+
+
+# ------------------------------------------- onmicrosoft.com is a real Microsoft domain
+
+def test_onmicrosoft_is_not_called_a_lookalike():
+    assert lookalike.check_host("contoso.onmicrosoft.com") is None
+    assert lookalike.check_host("onmicrosoft.com") is None
+    assert lookalike.check_host("0nmicr0s0ft.com") is not None          # this one IS fake
+    assert lookalike.check_host("paypa1.onmicrosoft.com") is not None   # brand in the free part
+
+
+def test_onmicrosoft_sender_is_a_medium_clue():
+    findings = sender.run(make_email("From: Ann <ann@contoso.onmicrosoft.com>"), DEFAULT_SETTINGS)
+    assert [f.severity for f in findings if "default Microsoft 365" in f.title] == [MEDIUM]
+    assert "Lookalike sender domain" not in titles(findings)
